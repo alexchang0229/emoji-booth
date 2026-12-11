@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Emoji Booth</title>
+<style>
+  :root {
+    --bg: #14121a; --panel: #1c1924; --panel2: #25212f; --line: #322d3d;
+    --text: #f3f0f8; --muted: #9b95a9; --accent: #ff5a5f; --ok: #3ecf8e; --warn: #ffb347;
+    --r: 14px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: baseline; gap: 12px; padding: 18px 24px 14px; max-width: 1240px; margin: 0 auto; }
+  header h1 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -.01em; }
+  header p { margin: 0; color: var(--muted); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 390px; gap: 20px; padding: 0 24px 28px; max-width: 1240px; margin: 0 auto; align-items: start; }
+  @media (max-width: 920px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 12px; font-weight: 700; }
+
+  /* ---------- camera stage ---------- */
+  .stage-wrap { display: flex; flex-direction: column; gap: 14px; }
+  .stage { position: relative; width: min(100%, calc(100vh - 290px)); min-width: 260px; aspect-ratio: 1; margin: 0 auto; border-radius: var(--r); overflow: hidden; background: #000; }
+  .stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform-origin: center; }
+  .stage #cut { position: absolute; inset: 0; width: 100%; height: 100%; display: none; }
+  .stage.cutout { background: repeating-conic-gradient(#2c2836 0 25%, #221f2a 0 50%) 0 0 / 24px 24px; }
+  .stage.cutout video { opacity: 0; }
+  .stage.cutout #cut { display: block; }
+  .seg button:disabled { opacity: .35; cursor: default; color: var(--muted); }
+  .guide { position: absolute; inset: 0; pointer-events: none; transition: border-radius .2s; }
+  .guide.rounded { inset: 0; border-radius: 22%; box-shadow: 0 0 0 999px rgba(0,0,0,.5); }
+  .guide.circle { border-radius: 50%; box-shadow: 0 0 0 999px rgba(0,0,0,.5); }
+  .count { position: absolute; inset: 0; display: grid; place-items: center; font-size: min(34vw, 180px); font-weight: 900; color: #fff; text-shadow: 0 6px 30px rgba(0,0,0,.6); pointer-events: none; }
+  .count.pop { animation: pop .9s ease-out; }
+  @keyframes pop { from { transform: scale(1.4); opacity: 0; } 20% { opacity: 1; } to { transform: scale(.9); opacity: .2; } }
+  .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+  .flash.go { animation: flash .45s ease-out; }
+  @keyframes flash { from { opacity: .85; } to { opacity: 0; } }
+  .rec { position: absolute; left: 12px; top: 12px; display: none; align-items: center; gap: 6px; background: rgba(0,0,0,.55); padding: 4px 10px; border-radius: 99px; font-weight: 700; font-size: 12px; }
+  .rec::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: .3; } }
+  .progress { position: absolute; left: 0; bottom: 0; height: 5px; width: 0; background: var(--accent); }
+  .recording .rec { display: flex; }
+  .msg { position: absolute; inset: 0; display: none; place-items: center; text-align: center; padding: 30px; color: var(--muted); }
+  .msg.show { display: grid; }
+  .msg b { color: var(--text); }
+
+  .controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px 22px; }
+  .ctl { display: flex; flex-direction: column; gap: 6px; }
+  .ctl > span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .07em; font-weight: 700; }
+  .shutter { width: 74px; height: 74px; border-radius: 50%; border: 4px solid #fff; background: var(--accent); cursor: pointer; box-shadow: 0 0 0 4px var(--bg) inset; transition: transform .1s; flex: none; }
+  .shutter:hover { transform: scale(1.05); }
+  .shutter:active { transform: scale(.95); }
+  .shutter:disabled { opacity: .4; cursor: default; transform: none; }
+  .shutter.photo { background: #fff; box-shadow: 0 0 0 4px var(--bg) inset; }
+  .hint { text-align: center; color: var(--muted); font-size: 12px; margin: -4px 0 0; }
+
+  /* segmented buttons */
+  .seg { display: inline-flex; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
+  .seg button { border: 0; background: none; color: var(--muted); padding: 6px 11px; border-radius: 7px; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .seg button:hover { color: var(--text); }
+  .seg button.on { background: #fff; color: #18151f; }
+  .seg.full { display: flex; }
+  .seg.full button { flex: 1; }
+  .seg.grid { display: grid; grid-template-columns: repeat(5, 1fr); }
+  input[type=range] { accent-color: var(--accent); width: 130px; }
+  select, input[type=text] { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; font: inherit; }
+  select { max-width: 190px; }
+  label.check { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; color: var(--text); }
+  label.check input { accent-color: var(--accent); width: 16px; height: 16px; }
+
+  /* takes strip */
+  .takes { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; min-height: 64px; align-items: center; }
+  .takes .empty { color: var(--muted); font-size: 12px; }
+  .take { position: relative; flex: none; width: 60px; height: 60px; border-radius: 10px; overflow: hidden; border: 2px solid transparent; cursor: pointer; padding: 0; background: #000; }
+  .take canvas { width: 100%; height: 100%; display: block; }
+  .take.on { border-color: var(--accent); }
+  .take .kind { position: absolute; left: 3px; bottom: 3px; background: rgba(0,0,0,.65); color: #fff; font-size: 9px; font-weight: 800; padding: 0 4px; border-radius: 4px; letter-spacing: .04em; }
+  .take .x { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border-radius: 50%; background: rgba(0,0,0,.7); color: #fff; font-size: 12px; line-height: 18px; text-align: center; opacity: 0; }
+  .take:hover .x { opacity: 1; }
+
+  /* editor */
+  .editor { display: flex; flex-direction: column; gap: 16px; }
+  .preview { display: flex; gap: 16px; align-items: center; }
+  .checker { width: 192px; height: 192px; flex: none; border-radius: 12px; display: grid; place-items: center;
+    background: repeating-conic-gradient(#2c2836 0 25%, #221f2a 0 50%) 0 0 / 16px 16px; overflow: hidden; }
+  .checker img { width: 192px; height: 192px; display: block; }
+  .checker .ph { color: var(--muted); text-align: center; font-size: 12px; padding: 18px; }
+  .context { display: flex; flex-direction: column; gap: 10px; font-size: 13px; min-width: 0; }
+  .bubble { background: var(--panel2); border-radius: 10px; padding: 8px 10px; }
+  .bubble .who { font-weight: 700; font-size: 12px; margin-bottom: 2px; }
+  .bubble img { width: 22px; height: 22px; vertical-align: -6px; }
+  .bubble img.big { width: 32px; height: 32px; }
+  .react { display: inline-flex; align-items: center; gap: 4px; border: 1px solid #4a6ee0; background: rgba(74,110,224,.16); border-radius: 99px; padding: 1px 8px 1px 5px; font-size: 12px; margin-top: 6px; }
+  .react img { width: 16px; height: 16px; }
+  .context .muted { color: var(--muted); font-size: 12px; }
+  .row { display: flex; flex-direction: column; gap: 7px; }
+  .row > span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .07em; font-weight: 700; display: flex; justify-content: space-between; }
+  .row > span em { font-style: normal; text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .row input[type=range] { width: 100%; }
+  .trim { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stats { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); min-height: 24px; }
+  .badge { padding: 2px 8px; border-radius: 99px; font-weight: 700; font-size: 12px; }
+  .badge.ok { background: rgba(62,207,142,.15); color: var(--ok); }
+  .badge.bad { background: rgba(255,179,71,.15); color: var(--warn); }
+  .save { display: flex; gap: 8px; align-items: stretch; }
+  .name { display: flex; align-items: center; background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; padding: 0 10px; flex: 1; min-width: 0; color: var(--muted); }
+  .name input { border: 0; background: none; padding: 9px 2px; flex: 1; min-width: 0; outline: none; }
+  .btn { border: 0; border-radius: 9px; padding: 9px 14px; font: inherit; font-weight: 700; cursor: pointer; background: var(--panel2); color: var(--text); border: 1px solid var(--line); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  /* before the first shot: everything but Background (which also drives the live preview) is inactive */
+  #controls2.disabled > :not(#bgRow) { opacity: .45; pointer-events: none; }
+  [hidden] { display: none !important; }
+  kbd { background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font: 11px ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📸 Emoji Booth</h1>
+  <p>Snap a still or a short live clip, then save a Slack-ready 128×128 emoji.</p>
+</header>
+
+<main>
+  <section class="stage-wrap">
+    <div class="card" style="display:flex;flex-direction:column;gap:14px">
+      <div class="stage" id="stage">
+        <video id="video" playsinline muted></video>
+        <canvas id="cut" width="256" height="256"></canvas>
+        <div class="guide" id="guide"></div>
+        <div class="count" id="count"></div>
+        <div class="flash" id="flash"></div>
+        <div class="rec" id="rec">REC</div>
+        <div class="progress" id="progress"></div>
+        <div class="msg" id="msg"></div>
+      </div>
+
+      <div class="controls">
+        <div class="ctl"><span>Mode</span>
+          <div class="seg" data-key="mode">
+            <button data-v="photo">Photo</button><button data-v="clip" class="on">Clip</button>
+          </div>
+        </div>
+        <div class="ctl" id="lengthCtl"><span>Length</span>
+          <div class="seg" data-key="duration">
+            <button data-v="1">1s</button><button data-v="2" class="on">2s</button><button data-v="3">3s</button>
+          </div>
+        </div>
+        <div class="ctl"><span>Timer</span>
+          <div class="seg" data-key="countdown">
+            <button data-v="0">Off</button><button data-v="3" class="on">3s</button>
+          </div>
+        </div>
+        <button class="shutter" id="shutter" title="Take (space)" disabled></button>
+        <div class="ctl"><span>Zoom</span><input type="range" id="zoom" min="1" max="2.5" step="0.05" value="1"></div>
+        <div class="ctl"><span>Camera</span>
+          <div style="display:flex;gap:8px;align-items:center">
+            <select id="camera"></select>
+            <label class="check" title="Mirror"><input type="checkbox" id="mirror" checked>Mirror</label>
+          </div>
+        </div>
+      </div>
+      <p class="hint" id="hint"></p>
+    </div>
+
+    <div class="card">
+      <h2>Takes</h2>
+      <div class="takes" id="takes"><span class="empty">Your shots show up here. Click one to edit it.</span></div>
+    </div>
+  </section>
+
+  <aside class="card editor" id="editor">
+    <h2 style="margin:0">Your emoji</h2>
+    <div class="preview">
+      <div class="checker" id="checker"><div class="ph">Press the shutter or <kbd>space</kbd><br>to take your first shot</div></div>
+      <div class="context" id="context" hidden>
+        <div class="bubble">
+          <div class="who">you</div>
+          ship it <img class="emo" alt=""><br>
+          <img class="emo big" alt="">
+          <div><span class="react"><img class="emo" alt=""> 3</span></div>
+        </div>
+        <div class="muted">How it reads at chat sizes (32, 22 and 16 px).</div>
+      </div>
+    </div>
+
+    <div id="controls2" class="editor disabled">
+      <div class="row" id="outputRow"><span>Output</span>
+        <div class="seg full" data-edit="output">
+          <button data-v="still">Still</button><button data-v="loop" class="on">Loop</button><button data-v="boomerang">Boomerang</button>
+        </div>
+      </div>
+
+      <div class="row" id="stillRow" hidden><span>Key frame <em id="stillLbl"></em></span>
+        <input type="range" id="still" min="0" max="0" value="0">
+      </div>
+
+      <div class="row" id="trimRow"><span>Trim <em id="trimLbl"></em></span>
+        <div class="trim"><input type="range" id="trimA" min="0" max="0" value="0"><input type="range" id="trimB" min="0" max="0" value="0"></div>
+      </div>
+
+      <div class="row" id="speedRow"><span>Speed</span>
+        <div class="seg full" data-edit="speed">
+          <button data-v="0.5">0.5×</button><button data-v="1" class="on">1×</button><button data-v="1.5">1.5×</button><button data-v="2">2×</button>
+        </div>
+      </div>
+
+      <div class="row"><span>Effect</span>
+        <div class="seg grid" data-edit="effect">
+          <button data-v="none" class="on">None</button><button data-v="party">Party</button><button data-v="shake">Shake</button><button data-v="spin">Spin</button><button data-v="bounce">Bounce</button>
+          <button data-v="jam">Jam</button><button data-v="tilt">Tilt</button><button data-v="flip">Flip</button><button data-v="zoom">Zoom</button>
+        </div>
+      </div>
+
+      <div class="row"><span>Look</span>
+        <div class="seg full" data-edit="filter">
+          <button data-v="none" class="on">None</button><button data-v="punch">Punch</button><button data-v="bw">B&amp;W</button><button data-v="warm">Warm</button><button data-v="fried">Fried</button>
+        </div>
+      </div>
+
+      <div class="row" id="bgRow"><span>Background <em id="bgLbl"></em></span>
+        <div class="seg full" data-edit="bg" id="bgSeg">
+          <button data-v="keep" class="on">Keep</button><button data-v="remove" disabled>Remove</button><button data-v="sticker" disabled>Sticker</button>
+        </div>
+      </div>
+
+      <div class="row"><span>Shape</span>
+        <div class="seg full" data-edit="shape">
+          <button data-v="square" class="on">Square</button><button data-v="rounded">Rounded</button><button data-v="circle">Circle</button>
+        </div>
+      </div>
+
+      <div class="row"><span>Caption</span>
+        <input type="text" id="caption" placeholder="optional, e.g. LGTM" maxlength="24">
+      </div>
+
+      <label class="check" id="fitRow"><input type="checkbox" id="fit" checked>Shrink to fit Slack's 128 KB limit</label>
+
+      <div class="stats" id="stats"></div>
+
+      <div class="save">
+        <label class="name">:<input type="text" id="name" value="my-emoji" spellcheck="false">:</label>
+        <button class="btn primary" id="download" disabled>Download</button>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<script src="gif-encoder.js"></script>
+<script>
+'use strict';
+const SIZE = 128;               // Slack emoji size
+const FPS = 15;
+const LIMIT = 128 * 1024;       // Slack emoji file size limit
+const FILTERS = {
+  none: 'none',
+  punch: 'contrast(1.25) saturate(1.45)',
+  bw: 'grayscale(1) contrast(1.15)',
+  warm: 'sepia(.3) saturate(1.35) brightness(1.04)',
+  fried: 'contrast(2.2) saturate(4) brightness(1.15)',
+};
+// tried in order until the GIF fits under LIMIT
+const LADDER = [
+  { colors: 256, step: 1, thr: 8 },
+  { colors: 256, step: 1, thr: 14 },
+  { colors: 128, step: 1, thr: 18 },
+  { colors: 128, step: 2, thr: 18 },
+  { colors: 64,  step: 2, thr: 22 },
+  { colors: 64,  step: 3, thr: 26 },
+  { colors: 32,  step: 3, thr: 30 },
+  { colors: 32,  step: 4, thr: 36 },
+  { colors: 16,  step: 5, thr: 44 },
+];
+
+const $ = (s) => document.querySelector(s);
+const video = $('#video'), stage = $('#stage');
+const mk = (opts) => { const c = document.createElement('canvas'); c.width = c.height = SIZE; return [c, c.getContext('2d', opts)]; };
+const [capC, capX] = mk({ willReadFrequently: true });
+const [srcC, srcX] = mk();
+const [outC, outX] = mk({ willReadFrequently: true });
+
+const S = { mode: 'clip', duration: 2, countdown: 3, zoom: 1, mirror: true };
+const E = { output: 'loop', speed: 1, filter: 'none', shape: 'square', caption: '', fit: true, trimA: 0, trimB: 0, still: 0, bg: 'keep', effect: 'none' };
+let stream = null, ring = [], recording = null, busy = false;
+let takes = [], current = null;
+let result = null; // { blob, ext }
+let resultUrl = null;
+
+// ---------------- camera ----------------
+async function startCamera(deviceId) {
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  const size = { width: { ideal: 1280 }, height: { ideal: 720 } };
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: deviceId ? { deviceId: { exact: deviceId }, ...size } : { facingMode: 'user', ...size },
+    });
+  } catch (err) {
+    showMsg(`<div><b>Can't open the camera.</b><br>${err.name === 'NotAllowedError'
+      ? 'Allow camera access for this page, then reload.'
+      : (err.message || err.name)}<br><br>If you opened this as a file, try serving it:<br><kbd>python3 -m http.server</kbd> → <kbd>localhost:8000</kbd></div>`);
+    return;
+  }
+  video.srcObject = stream;
+  await video.play();
+  showMsg('');
+  $('#shutter').disabled = false;
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+  const active = stream.getVideoTracks()[0].getSettings().deviceId;
+  $('#camera').innerHTML = cams.map((c, i) =>
+    `<option value="${c.deviceId}" ${c.deviceId === active ? 'selected' : ''}>${esc(c.label || 'Camera ' + (i + 1))}</option>`).join('');
+}
+function showMsg(html) { const m = $('#msg'); m.innerHTML = html; m.classList.toggle('show', !!html); }
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function applyPreviewTransform() {
+  video.style.transform = `${S.mirror ? 'scaleX(-1) ' : ''}scale(${S.zoom})`;
+}
+
+// ---------------- background removal (MediaPipe selfie segmenter, vendored) ----------------
+// Each captured frame gets a person mask (SIZE×SIZE, 0..255) computed from a 256 px crop.
+// Masks live in a WeakMap keyed by the frame's ImageData, so they follow frames into takes.
+const SEG = 256;
+const segC = document.createElement('canvas'); segC.width = segC.height = SEG;
+const segX = segC.getContext('2d');
+const masks = new WeakMap();
+let segmenter = null, segState = 'loading', segTs = 0;
+
+async function loadSegmenter() {
+  try {
+    const { FilesetResolver, ImageSegmenter } = await import('./vendor/mediapipe/vision_bundle.mjs');
+    const fileset = await FilesetResolver.forVisionTasks(new URL('vendor/mediapipe/wasm', location.href).href);
+    const make = (delegate) => ImageSegmenter.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: new URL('vendor/mediapipe/selfie_segmenter.tflite', location.href).href, delegate },
+      runningMode: 'VIDEO', outputCategoryMask: false, outputConfidenceMasks: true,
+    });
+    try { segmenter = await make('GPU'); } catch (e) { console.warn('GPU segmenter failed, using CPU', e); segmenter = await make('CPU'); }
+    segState = 'ready';
+  } catch (err) {
+    console.warn('Background removal unavailable', err);
+    segState = 'failed';
+  }
+  updateBgRow();
+}
+
+// person confidence for whatever is on segC, area-averaged down to SIZE×SIZE
+function segment() {
+  segTs = Math.max(segTs + 1, performance.now());
+  const res = segmenter.segmentForVideo(segC, segTs);
+  try {
+    const m = res.confidenceMasks[0];
+    const f = m.getAsFloat32Array(), mw = m.width, mh = m.height;
+    const out = new Uint8ClampedArray(SIZE * SIZE);
+    const kx = mw / SIZE, ky = mh / SIZE;
+    for (let y = 0; y < SIZE; y++) {
+      const y0 = Math.floor(y * ky), y1 = Math.max(y0 + 1, Math.floor((y + 1) * ky));
+      for (let x = 0; x < SIZE; x++) {
+        const x0 = Math.floor(x * kx), x1 = Math.max(x0 + 1, Math.floor((x + 1) * kx));
+        let sum = 0;
+        for (let yy = y0; yy < y1; yy++) for (let xx = x0; xx < x1; xx++) sum += f[yy * mw + xx];
+        out[y * SIZE + x] = 255 * sum / ((y1 - y0) * (x1 - x0));
+      }
+    }
+    return out;
+  } finally {
+    res.close();
+  }
+}
+
+// frames captured before the model was ready get a mask from the 128 px frame itself
+function ensureMasks(frames) {
+  if (segState !== 'ready') return;
+  for (const img of frames) {
+    if (masks.has(img)) continue;
+    srcX.putImageData(img, 0, 0);
+    segX.drawImage(srcC, 0, 0, SEG, SEG);
+    masks.set(img, segment());
+  }
+}
+
+// mask -> soft alpha: blur 3×3, then a ramp biased slightly inward to avoid background halos
+function maskAlpha(mask) {
+  const a = new Uint8ClampedArray(SIZE * SIZE);
+  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+    let sum = 0, n = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= SIZE || yy >= SIZE) continue;
+      sum += mask[yy * SIZE + xx]; n++;
+    }
+    const v = sum / n / 255;
+    a[y * SIZE + x] = 255 * Math.min(1, Math.max(0, (v - 0.4) / 0.35));
+  }
+  return a;
+}
+
+const OUTLINE = 3; // sticker border, px at 128
+const OFFSETS = [];
+for (let dy = -OUTLINE - 1; dy <= OUTLINE + 1; dy++) for (let dx = -OUTLINE - 1; dx <= OUTLINE + 1; dx++) {
+  const d = Math.hypot(dx, dy); if (d <= OUTLINE + 1) OFFSETS.push([dx, dy, d]);
+}
+// cut the subject out of `px` (RGBA, in place); 'sticker' adds a white border around it
+function applyCutout(px, mask, sticker) {
+  const a = maskAlpha(mask);
+  if (!sticker) { for (let p = 0; p < a.length; p++) px[p * 4 + 3] = a[p] * px[p * 4 + 3] / 255; return; }
+  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+    const p = y * SIZE + x, o = p * 4;
+    // white backing: soft disc of radius OUTLINE around every solid subject pixel
+    let back = a[p] >= 128 ? 1 : 0;
+    if (!back) {
+      let dmin = Infinity;
+      for (const [dx, dy, d] of OFFSETS) {
+        const xx = x + dx, yy = y + dy;
+        if (xx >= 0 && yy >= 0 && xx < SIZE && yy < SIZE && a[yy * SIZE + xx] >= 128 && d < dmin) dmin = d;
+      }
+      back = Math.min(1, Math.max(0, OUTLINE + 0.5 - dmin));
+    }
+    const sa = a[p] / 255;
+    px[o] = px[o] * sa + 255 * (1 - sa);
+    px[o + 1] = px[o + 1] * sa + 255 * (1 - sa);
+    px[o + 2] = px[o + 2] * sa + 255 * (1 - sa);
+    px[o + 3] = 255 * Math.max(sa, back) * px[o + 3] / 255;
+  }
+}
+
+const cutC = $('#cut'), cutX = cutC.getContext('2d');
+const [maskC, maskX] = mk();
+function drawLivePreview(mask) {
+  const d = maskX.createImageData(SIZE, SIZE);
+  const a = maskAlpha(mask);
+  for (let p = 0; p < a.length; p++) d.data[p * 4 + 3] = a[p];
+  maskX.putImageData(d, 0, 0);
+  cutX.globalCompositeOperation = 'copy';
+  cutX.drawImage(segC, 0, 0);
+  cutX.globalCompositeOperation = 'destination-in';
+  cutX.drawImage(maskC, 0, 0, SEG, SEG);
+  cutX.globalCompositeOperation = 'source-over';
+}
+function updateBgRow() {
+  const ok = segState === 'ready';
+  $('#bgSeg').querySelectorAll('button:not([data-v=keep])').forEach((b) => { b.disabled = !ok; });
+  $('#bgLbl').textContent = ok ? '' : segState === 'loading' ? 'loading model…' : 'unavailable (serve over localhost)';
+  stage.classList.toggle('cutout', ok && E.bg !== 'keep');
+}
+
+// grab a 128×128 square from the camera at FPS; keeps a short ring buffer for "Live" shots
+function grab() {
+  if (!stream || video.readyState < 2) return;
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const side = Math.min(vw, vh) / S.zoom;
+  segX.save();
+  segX.imageSmoothingQuality = 'high';
+  if (S.mirror) { segX.translate(SEG, 0); segX.scale(-1, 1); }
+  segX.drawImage(video, (vw - side) / 2, (vh - side) / 2, side, side, 0, 0, SEG, SEG);
+  segX.restore();
+  capX.imageSmoothingQuality = 'high';
+  capX.drawImage(segC, 0, 0, SIZE, SIZE);
+  const img = capX.getImageData(0, 0, SIZE, SIZE);
+  if (segState === 'ready') {
+    try {
+      const mask = segment();
+      masks.set(img, mask);
+      if (E.bg !== 'keep') drawLivePreview(mask);
+    } catch (err) { console.warn('segment failed', err); }
+  }
+  ring.push(img);
+  if (ring.length > 3 * FPS) ring.shift();
+  if (recording) {
+    recording.frames.push(img);
+    $('#progress').style.width = (100 * recording.frames.length / recording.target) + '%';
+    if (recording.frames.length >= recording.target) { const r = recording; recording = null; r.done(r.frames); }
+  }
+}
+setInterval(grab, 1000 / FPS);
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function countdown(n) {
+  const el = $('#count');
+  for (let i = n; i > 0; i--) {
+    el.textContent = i; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+    await sleep(1000);
+  }
+  el.textContent = ''; el.classList.remove('pop');
+}
+function flash() { const f = $('#flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
+function record(n) {
+  if (n <= 0) return Promise.resolve([]);
+  stage.classList.add('recording');
+  return new Promise((done) => { recording = { frames: [], target: n, done }; })
+    .finally(() => { stage.classList.remove('recording'); $('#progress').style.width = '0'; });
+}
+
+async function shoot() {
+  if (busy || !stream) return;
+  busy = true; $('#shutter').disabled = true;
+  try {
+    if (S.mode === 'photo') {
+      if (S.countdown > 0) await countdown(S.countdown);
+      flash();
+      addTake({ frames: [ring[ring.length - 1]], key: 0 }); // newest frame, at most 1/FPS old
+      return;
+    }
+    const total = Math.round(S.duration * FPS);
+    let pre = [];
+    if (S.countdown > 0) await countdown(S.countdown);
+    else pre = ring.slice(-Math.floor(total / 2)); // Live: half the clip is from before the click
+    flash();
+    const post = await record(total - pre.length);
+    addTake({ frames: pre.concat(post), key: pre.length ? pre.length : Math.min(post.length - 1, Math.round(FPS / 3)) });
+  } finally {
+    busy = false; $('#shutter').disabled = false;
+  }
+}
+
+// ---------------- takes ----------------
+function addTake(t) {
+  t.id = Date.now();
+  takes.unshift(t);
+  if (takes.length > 12) takes.pop();
+  loadTake(t);
+}
+function renderTakes() {
+  const el = $('#takes');
+  if (!takes.length) { el.innerHTML = '<span class="empty">Your shots show up here. Click one to edit it.</span>'; return; }
+  el.innerHTML = '';
+  for (const t of takes) {
+    const b = document.createElement('button');
+    b.className = 'take' + (t === current ? ' on' : '');
+    const c = document.createElement('canvas'); c.width = c.height = SIZE;
+    c.getContext('2d').putImageData(t.frames[t.key], 0, 0);
+    const x = document.createElement('span'); x.className = 'x'; x.textContent = '×'; x.title = 'Delete';
+    x.onclick = (e) => {
+      e.stopPropagation();
+      takes = takes.filter((k) => k !== t);
+      if (current === t) { takes.length ? loadTake(takes[0]) : clearEditor(); }
+      renderTakes();
+    };
+    const kind = document.createElement('span'); kind.className = 'kind';
+    kind.textContent = t.frames.length > 1 ? 'GIF' : 'PNG';
+    b.append(c, kind, x);
+    b.onclick = () => loadTake(t);
+    el.append(b);
+  }
+}
+function loadTake(t) {
+  current = t;
+  const last = t.frames.length - 1;
+  for (const id of ['trimA', 'trimB', 'still']) $('#' + id).max = last;
+  E.trimA = 0; E.trimB = last; E.still = t.key;
+  $('#trimA').value = 0; $('#trimB').value = last; $('#still').value = t.key;
+  $('#controls2').classList.remove('disabled');
+  $('#context').hidden = false;
+  renderTakes();
+  updateTrimLabels();
+  updateOutputRows();
+  scheduleExport();
+}
+function clearEditor() {
+  current = null; result = null;
+  $('#controls2').classList.add('disabled');
+  $('#context').hidden = true;
+  $('#checker').innerHTML = '<div class="ph">Press the shutter or <kbd>space</kbd><br>to take your first shot</div>';
+  $('#stats').innerHTML = ''; $('#download').disabled = true;
+}
+
+// ---------------- render + encode ----------------
+function shapePath(ctx) {
+  ctx.beginPath();
+  if (E.shape === 'circle') ctx.arc(SIZE / 2, SIZE / 2, SIZE / 2, 0, Math.PI * 2);
+  else if (E.shape === 'rounded') ctx.roundRect(0, 0, SIZE, SIZE, SIZE * 0.22);
+  else ctx.rect(0, 0, SIZE, SIZE);
+}
+function renderFrame(img) {
+  srcX.putImageData(img, 0, 0);
+  outX.save();
+  outX.clearRect(0, 0, SIZE, SIZE);
+  outX.filter = FILTERS[E.filter];
+  outX.drawImage(srcC, 0, 0);
+  outX.filter = 'none';
+  const mask = E.bg !== 'keep' && masks.get(img);
+  if (mask) {
+    const d = outX.getImageData(0, 0, SIZE, SIZE);
+    applyCutout(d.data, mask, E.bg === 'sticker');
+    outX.putImageData(d, 0, 0);
+  }
+  const text = E.caption.trim();
+  if (text) {
+    let fs = 30;
+    do { outX.font = `900 ${fs}px Impact, "Arial Black", system-ui, sans-serif`; } while (outX.measureText(text).width > SIZE - 10 && --fs > 9);
+    outX.textAlign = 'center'; outX.textBaseline = 'alphabetic';
+    outX.lineJoin = 'round'; outX.lineWidth = Math.max(3, fs / 5); outX.strokeStyle = '#000'; outX.fillStyle = '#fff';
+    const y = SIZE - (E.shape === 'circle' ? 16 : 8);
+    outX.strokeText(text, SIZE / 2, y); outX.fillText(text, SIZE / 2, y);
+  }
+  if (E.shape !== 'square') {
+    outX.globalCompositeOperation = 'destination-in';
+    shapePath(outX); outX.fill();
+  }
+  outX.restore();
+  return outX.getImageData(0, 0, SIZE, SIZE);
+}
+
+let exportTimer = 0;
+function scheduleExport() {
+  clearTimeout(exportTimer);
+  if (!current) return;
+  $('#stats').textContent = 'Rendering…';
+  exportTimer = setTimeout(doExport, 120);
+}
+
+// a photo take (one frame) is always a still; clips use the chosen output
+const outputFor = (t) => (t && t.frames.length === 1 ? 'still' : E.output);
+// an effect turns a still (photo, or Still output on a clip) into a GIF too
+const isAnimated = (t) => outputFor(t) !== 'still' || E.effect !== 'none';
+
+// ---------------- effects ----------------
+// Each effect moves / tints the finished emoji. `ph` is the position in one cycle (0..1),
+// so a whole number of cycles loops seamlessly. period = seconds per cycle at 1× speed.
+const EFFECT_FPS = 20;                      // frame rate for effects on a still
+const C = SIZE / 2;
+const [fxInC, fxInX] = mk();
+const [fxOutC, fxOutX] = mk({ willReadFrequently: true });
+const TAU = Math.PI * 2;
+const rand = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
+// draw `img` scaled/rotated about pivot (px, py), then shifted by (dx, dy)
+function place(x, img, { dx = 0, dy = 0, rot = 0, sx = 1, sy = 1, px = C, py = C } = {}) {
+  x.save();
+  x.translate(px + dx, py + dy); x.rotate(rot); x.scale(sx, sy);
+  x.drawImage(img, -px, -py);
+  x.restore();
+}
+const EFFECTS = {
+  party: { period: 0.8, draw(x, img, ph) {
+    place(x, img, { dx: 4 * Math.cos(TAU * ph), dy: 3 * Math.sin(TAU * ph * 2), sx: 0.92, sy: 0.92 });
+    x.globalCompositeOperation = 'source-atop';      // rainbow tint, only where the emoji is
+    x.fillStyle = `hsla(${Math.round(ph * 360)}, 100%, 55%, 0.5)`;
+    x.fillRect(0, 0, SIZE, SIZE);
+    x.globalCompositeOperation = 'source-over';
+  } },
+  shake: { period: 0.5, draw(x, img, ph, i) {
+    place(x, img, { dx: (rand(i, 1) - 0.5) * 9, dy: (rand(i, 2) - 0.5) * 9, rot: (rand(i, 3) - 0.5) * 0.12, sx: 0.9, sy: 0.9 });
+  } },
+  spin: { period: 1.2, draw(x, img, ph) {
+    place(x, img, { rot: TAU * ph, sx: 0.84, sy: 0.84 });
+  } },
+  bounce: { period: 0.8, draw(x, img, ph) {
+    const h = Math.abs(Math.sin(Math.PI * ph));      // 0 on the ground, 1 at the top
+    const squash = h < 0.2 ? 1 + 0.18 * (1 - h / 0.2) : 1;
+    place(x, img, { px: C, py: SIZE, dy: -24 * h, sx: 0.8 * squash, sy: 0.8 / squash });
+  } },
+  jam: { period: 0.55, draw(x, img, ph) {
+    const beat = Math.abs(Math.sin(TAU * ph));
+    place(x, img, { px: C, py: SIZE, rot: 0.16 * Math.sin(TAU * ph), dy: -6 * beat, sx: 0.86 * (1 + 0.04 * (1 - beat)), sy: 0.86 * (1 - 0.05 * (1 - beat)) });
+  } },
+  tilt: { period: 1.2, draw(x, img, ph) {
+    place(x, img, { px: C, py: SIZE * 0.92, rot: 0.32 * Math.sin(TAU * ph), sx: 0.84, sy: 0.84 });
+  } },
+  flip: { period: 1.2, draw(x, img, ph) {
+    const c = Math.cos(TAU * ph);
+    place(x, img, { sx: 0.9 * (Math.sign(c) || 1) * Math.max(0.03, Math.abs(c)), sy: 0.9 });
+  } },
+  zoom: { period: 1.4, draw(x, img, ph) {
+    const z = 1 + 1.1 * Math.pow(Math.sin(Math.PI * ph), 2);
+    place(x, img, { px: C, py: SIZE * 0.42, sx: z, sy: z });
+  } },
+};
+function applyEffect(frames, rate) {
+  const fx = EFFECTS[E.effect];
+  if (!fx) return frames;
+  const n = frames.length;
+  const cycles = Math.max(1, Math.round(n / (fx.period * rate)));
+  return frames.map((data, i) => {
+    fxInX.putImageData(new ImageData(new Uint8ClampedArray(data), SIZE, SIZE), 0, 0);
+    fxOutX.clearRect(0, 0, SIZE, SIZE);
+    fx.draw(fxOutX, fxInC, (i * cycles / n) % 1, i);
+    return fxOutX.getImageData(0, 0, SIZE, SIZE).data;
+  });
+}
+
+async function doExport() {
+  if (!current) return;
+  const t = current;
+  const output = outputFor(t);
+  let blob, info;
+  if (E.bg !== 'keep') ensureMasks(t.frames);
+  if (!isAnimated(t)) {
+    renderFrame(t.frames[E.still]);
+    blob = await new Promise((r) => outC.toBlob(r, 'image/png'));
+    info = 'PNG';
+  } else {
+    let frames, rate;
+    if (output === 'still') {
+      // a still with an effect: one effect cycle of the key frame
+      const key = renderFrame(t.frames[E.still]).data;
+      frames = Array.from({ length: Math.round(EFFECTS[E.effect].period * EFFECT_FPS) }, () => key);
+      rate = EFFECT_FPS;
+    } else {
+      const a = Math.min(E.trimA, E.trimB), b = Math.max(E.trimA, E.trimB);
+      frames = t.frames.slice(a, b + 1).map(renderFrame).map((d) => d.data);
+      if (output === 'boomerang' && frames.length > 2) frames = frames.concat(frames.slice(1, -1).reverse());
+      rate = FPS;
+    }
+    frames = applyEffect(frames, rate);
+    const ladder = E.fit ? LADDER : LADDER.slice(0, 1);
+    let bytes, used;
+    for (const step of ladder) {
+      const sel = frames.filter((_, i) => i % step.step === 0);
+      const d = (100 / rate / E.speed) * step.step; // centiseconds per frame
+      const delays = sel.map((_, i) => Math.round((i + 1) * d) - Math.round(i * d));
+      bytes = GifEncoder.encode({ width: SIZE, height: SIZE, frames: sel, delays,
+        loop: true, maxColors: step.colors, threshold: step.thr });
+      used = { ...step, n: sel.length };
+      if (bytes.length <= LIMIT) break;
+    }
+    if (t !== current) return;
+    blob = new Blob([bytes], { type: 'image/gif' });
+    info = `GIF · ${used.n} frames · ${used.colors} colors`;
+  }
+  if (t !== current) return;
+  result = { blob, ext: isAnimated(t) ? 'gif' : 'png' };
+  showResult();
+  const kb = (blob.size / 1024).toFixed(blob.size < 10240 ? 1 : 0);
+  const fits = blob.size <= LIMIT;
+  $('#stats').innerHTML = `<span class="badge ${fits ? 'ok' : 'bad'}">${kb} KB</span> ${info}` +
+    (fits ? '' : ' · <span style="color:var(--warn)">over Slack\'s 128 KB limit, trim it or turn on shrink</span>');
+  $('#download').disabled = false;
+}
+
+function showResult() {
+  if (resultUrl) URL.revokeObjectURL(resultUrl);
+  resultUrl = URL.createObjectURL(result.blob);
+  const box = $('#checker');
+  box.innerHTML = '';
+  const img = new Image(); img.src = resultUrl; img.alt = 'emoji preview';
+  box.append(img);
+  document.querySelectorAll('.emo').forEach((e) => { e.src = resultUrl; });
+}
+
+// ---------------- UI wiring ----------------
+function wireSeg(el, onPick) {
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    el.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    onPick(b.dataset.v);
+  });
+}
+document.querySelectorAll('.seg[data-key]').forEach((el) => wireSeg(el, (v) => {
+  S[el.dataset.key] = el.dataset.key === 'mode' ? v : +v;
+  updateCameraControls();
+}));
+function updateCameraControls() {
+  const photo = S.mode === 'photo';
+  $('#lengthCtl').hidden = photo;
+  $('#shutter').classList.toggle('photo', photo);
+  $('#shutter').title = (photo ? 'Take photo' : 'Record clip') + ' (space)';
+  updateHint();
+}
+document.querySelectorAll('.seg[data-edit]').forEach((el) => wireSeg(el, (v) => {
+  const k = el.dataset.edit;
+  E[k] = k === 'speed' ? +v : v;
+  if (k === 'shape') $('#guide').className = 'guide ' + v;
+  if (k === 'bg') updateBgRow();
+  if (k === 'output' || k === 'effect') updateOutputRows();
+  scheduleExport();
+}));
+function updateOutputRows() {
+  const photo = !!current && current.frames.length === 1;
+  const still = outputFor(current) === 'still';
+  const animated = isAnimated(current);
+  $('#outputRow').hidden = photo;
+  $('#stillRow').hidden = !still || photo;
+  $('#trimRow').hidden = still;
+  $('#speedRow').hidden = !animated;
+  $('#fitRow').hidden = !animated;
+}
+function updateHint() {
+  $('#hint').innerHTML = S.mode === 'photo'
+    ? (S.countdown ? '3 second countdown, then takes a photo.' : 'Takes a photo the moment you press.') + ' Press <kbd>space</kbd> or the white button.'
+    : S.countdown
+      ? `3 second countdown, then records ${S.duration}s. Press <kbd>space</kbd> or the red button.`
+      : `No timer, like a Live Photo: keeps the ${S.duration / 2}s before and after you press. Press <kbd>space</kbd>.`;
+}
+function updateTrimLabels() {
+  const a = Math.min(E.trimA, E.trimB), b = Math.max(E.trimA, E.trimB);
+  $('#trimLbl').textContent = `${(a / FPS).toFixed(1)}s to ${((b + 1) / FPS).toFixed(1)}s`;
+  $('#stillLbl').textContent = `${E.still + 1} / ${current ? current.frames.length : 0}`;
+}
+
+$('#shutter').onclick = shoot;
+$('#zoom').oninput = (e) => { S.zoom = +e.target.value; applyPreviewTransform(); };
+$('#mirror').onchange = (e) => { S.mirror = e.target.checked; applyPreviewTransform(); };
+$('#camera').onchange = (e) => startCamera(e.target.value);
+for (const id of ['trimA', 'trimB', 'still']) {
+  $('#' + id).oninput = (e) => { E[id] = +e.target.value; updateTrimLabels(); scheduleExport(); };
+}
+$('#caption').oninput = (e) => { E.caption = e.target.value; scheduleExport(); };
+$('#fit').onchange = (e) => { E.fit = e.target.checked; scheduleExport(); };
+$('#name').oninput = (e) => {
+  const v = e.target.value.toLowerCase().replace(/[^a-z0-9_\-']/g, '-');
+  if (v !== e.target.value) e.target.value = v;
+};
+$('#download').onclick = () => {
+  if (!result) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(result.blob);
+  a.download = `${$('#name').value || 'emoji'}.${result.ext}`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && !e.target.matches('input[type=text], select, textarea')) {
+    e.preventDefault(); shoot();
+  }
+});
+
+applyPreviewTransform();
+updateCameraControls();
+updateBgRow();
+loadSegmenter();
+updateOutputRows();
+if (!navigator.mediaDevices?.getUserMedia) {
+  showMsg('<div><b>No camera API here.</b><br>Open this page over <kbd>localhost</kbd> or https in Chrome, Safari or Firefox.</div>');
+} else {
+  showMsg('<div>Waiting for camera permission…</div>');
+  startCamera();
+}
+</script>
+</body>
+</html>
