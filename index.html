@@ -499,7 +499,9 @@ async function shoot() {
     if (S.mode === 'photo') {
       if (S.countdown > 0) await countdown(S.countdown);
       flash();
-      addTake({ frames: [ring[ring.length - 1]], key: 0 }); // newest frame, at most 1/FPS old
+      // newest frame (at most 1/FPS old); right after the camera starts there may be none yet
+      const img = ring[ring.length - 1] || (await record(1))[0];
+      addTake({ frames: [img], key: 0 });
       return;
     }
     const total = Math.round(S.duration * FPS);
